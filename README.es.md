@@ -20,7 +20,8 @@ Empezó como un script de escritorio en Python que descargaba videos en máxima 
 
 - **Un video, una playlist o un canal completo.** Del canal eliges la sección (Videos, Shorts, Directos o Todo) y cuántos bajar, empezando por lo más reciente. Al pegar la URL, la página detecta sola si es canal o playlist.
 - **Calidad original.** El video se guarda con las pistas tal como las entrega YouTube (AV1/VP9 + Opus), sin recodificar. El audio sale en MP3 320 kbps con portada y metadatos, o en su pista original.
-- **Se guarda solo.** Al terminar, el navegador baja el archivo automáticamente. Si son varios, como en una playlist, llegan en un solo `.zip`.
+- **Miniatura a tu gusto.** La miniatura del video puede venir integrada en el archivo, aparte en `.jpg`, las dos cosas o nada.
+- **Se guarda solo.** Al terminar, el navegador baja el archivo automáticamente. Las playlists y los canales llegan en un solo `.zip`; la miniatura aparte llega como un segundo archivo suelto junto al video (la primera vez, el navegador puede pedirte permiso para descargar varios archivos).
 - **Sin historial.** En cuanto el navegador recibe el archivo, se borra del servidor; al reiniciar, no queda nada.
 - **Funciona sin internet.** Fuentes, íconos y estilos vienen incluidos, así que la página abre aunque no haya red. Descargar sí necesita internet, obviamente.
 - **Fondo personalizable.** Con el botón **FONDO** subes tu propia imagen y el color de toda la página se adapta a ella.
@@ -93,6 +94,17 @@ Si lo vas a abrir desde otros equipos de tu red, en `docker-compose.yml` llena `
 | M4A / AAC | AAC; si YouTube ya lo tiene en AAC, se copia sin recodificar. |
 
 > MP3 siempre implica recodificar, porque YouTube no sirve MP3. Convertir a 320 kbps no mejora la fuente (~128–160 kbps en Opus/AAC); solo minimiza la pérdida adicional.
+
+**Miniatura**
+
+| Opción | Qué hace |
+|---|---|
+| Sin miniatura | Solo el archivo. Es lo predeterminado en video. |
+| Integrada en el archivo | Va dentro del video o del audio como portada. Es lo predeterminado en audio. En MP4 y en audio la muestra casi cualquier programa; en MKV va como portada adjunta, que muestran VLC, mpv, Jellyfin y Plex, pero no todos los programas. |
+| Aparte, en .jpg | Llega como su propio archivo de imagen junto al video, para usarla como quieras. |
+| Integrada y aparte (.jpg) | Las dos cosas. |
+
+Siempre es la miniatura más grande que tenga el video, guardada como JPG de alta calidad. La página recuerda tu elección por separado para video y para audio.
 
 ## Imagen de fondo
 

@@ -37,6 +37,13 @@ const mode = () => checked("mode", "video");
 const scope = () => checked("scope", "single");
 const profile = () => (mode() === "video" ? $("#video-profile").value : $("#audio-profile").value);
 
+const THUMB_DEFAULT = { video: "none", audio: "embed" };   // el audio siempre ha llevado su portada
+const thumbPref = {};
+for (const m of ["video", "audio"]) {
+  const v = store.get(`ytdl.thumb.${m}`, THUMB_DEFAULT[m]);
+  thumbPref[m] = v in T.js.thumb_tag ? v : THUMB_DEFAULT[m];
+}
+
 function syncForm() {
   const video = mode() === "video";
   const sc = scope();
@@ -45,7 +52,10 @@ function syncForm() {
   $("#audio-opts").classList.toggle("d-none", video);
   $("#tab-opts").classList.toggle("d-none", sc !== "channel");
   $("#limit-opts").classList.toggle("d-none", sc === "single");
+  // la miniatura se recuerda por separado para video y para audio
+  $("#thumb").value = thumbPref[mode()];
   let hint = T.profiles[mode()][profile()]?.hint || "";
+  if (video && profile() === "mkv" && /embed|both/.test(thumbPref.video)) hint += " " + L.thumb_mkv;
   if (sc === "channel") hint += " " + L.channel_hint;
   $("#hint").textContent = hint.trim();
 }
@@ -55,6 +65,11 @@ document.querySelectorAll("input[name=mode], input[name=scope]").forEach((r) => 
 const auto = $("#auto");
 auto.checked = store.get("ytdl.auto", true);
 auto.addEventListener("change", () => store.set("ytdl.auto", auto.checked));
+$("#thumb").addEventListener("change", () => {
+  thumbPref[mode()] = $("#thumb").value;
+  store.set(`ytdl.thumb.${mode()}`, thumbPref[mode()]);
+  syncForm();
+});
 
 function detectScope(u) {
   if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(u)) return "channel";
@@ -118,8 +133,18 @@ function toast(title, sub = "", bad = false) {
   setTimeout(() => el.remove(), 6000);
 }
 
+// Playlists y canales se bajan en un .zip; un solo video llega suelto (con su miniatura al lado, si la pediste).
+const asZip = (j) => j.playlist && j.files.length > 1;
+
 function saveUrl(j) {
-  return j.files.length > 1 ? `api/jobs/${j.id}/zip` : `api/jobs/${j.id}/files/0`;
+  return asZip(j) ? `api/jobs/${j.id}/zip` : `api/jobs/${j.id}/files/0`;
+}
+
+// Guarda todo lo de una descarga: el .zip o cada archivo por separado (un poco espaciados,
+// porque el navegador ignora varias descargas lanzadas en el mismo instante).
+function saveJob(j) {
+  if (asZip(j) || j.files.length === 1) return triggerDownload(saveUrl(j));
+  j.files.forEach((f, i) => setTimeout(() => triggerDownload(`api/jobs/${j.id}/files/${i}`), i * 900));
 }
 
 function triggerDownload(url) {
@@ -146,6 +171,7 @@ function profileLabel(j) {
   const prof = T.profiles[j.mode]?.[j.profile];
   const parts = [`${L.mode[j.mode] || j.mode} · ${prof ? prof.label : j.profile}`];
   if (j.mode === "video" && j.resolution && j.resolution !== "max") parts.push(fmt(L.upto, { r: j.resolution }));
+  if (j.thumb && j.thumb !== THUMB_DEFAULT[j.mode]) parts.push(L.thumb_tag[j.thumb]);
   if (j.scope === "channel") parts.push(fmt(L.scope_channel, { tab: T.tabs[j.tab] || j.tab }));
   else if (j.scope === "playlist") parts.push(L.scope_playlist);
   if (j.limit) parts.push(fmt(L.first_n, { n: j.limit }));
@@ -208,8 +234,10 @@ function cardBody(j) {
 
   let actions = "";
   if (files.length && !active) {
-    actions += `<a class="btn-save" href="${saveUrl(j)}"><i class="bi bi-arrow-down"></i>
-      ${esc(files.length > 1 ? L.save_all : L.save)}</a>`;
+    actions += files.length > 1 && !asZip(j)
+      ? `<button class="btn-save" data-act="save" data-id="${j.id}"><i class="bi bi-arrow-down"></i> ${esc(L.save)}</button>`
+      : `<a class="btn-save" href="${saveUrl(j)}"><i class="bi bi-arrow-down"></i>
+      ${esc(asZip(j) ? L.save_all : L.save)}</a>`;
   }
   actions += active
     ? `<button class="btn-line" data-act="cancel" data-id="${j.id}">${esc(L.cancel)}</button>`
@@ -234,9 +262,12 @@ function cardBody(j) {
 }
 
 const cards = new Map(); // id -> {el, thumb, body, html, src}
+const known = new Map(); // id -> último estado que mandó el servidor
 
 function render(jobs) {
   const list = $("#jobs");
+  known.clear();
+  jobs.forEach((j) => known.set(j.id, j));
   const ids = new Set(jobs.map((j) => j.id));
   for (const [id, c] of cards) {
     if (!ids.has(id)) { c.el.remove(); cards.delete(id); }
@@ -282,9 +313,10 @@ function autoSave(jobs) {
     fetched.add(j.id);
     changed = true;
     if (!auto.checked || !(j.files || []).length) continue;
-    triggerDownload(saveUrl(j));
-    toast(j.files.length > 1 ? fmt(L.saving_zip, { n: j.files.length }) : L.saving,
-      j.files.length > 1 ? (j.title || "") : j.files[0].name);
+    saveJob(j);
+    const n = j.files.length;
+    toast(n === 1 ? L.saving : fmt(asZip(j) ? L.saving_zip : L.saving_n, { n }),
+      n === 1 ? j.files[0].name : (j.title || ""));
   }
   if (changed) saveSession();
 }
@@ -323,6 +355,7 @@ $("#form").addEventListener("submit", async (e) => {
         scope: scope(),
         tab: $("#tab").value,
         limit: +$("#limit").value,
+        thumbnail: $("#thumb").value,
       }),
     });
     const data = await r.json();
@@ -343,6 +376,10 @@ $("#jobs").addEventListener("click", async (e) => {
   const btn = e.target.closest("button[data-act]");
   if (!btn) return;
   const { act, id } = btn.dataset;
+  if (act === "save") {
+    if (known.has(id)) saveJob(known.get(id));
+    return;
+  }
   if (act === "cancel") {
     await fetch(`api/jobs/${id}/cancel`, { method: "POST" });
   } else if (act === "delete") {

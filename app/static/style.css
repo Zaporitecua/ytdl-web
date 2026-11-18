@@ -419,6 +419,7 @@ details summary:hover { color: var(--ink); }
   font-size: 15px; font-weight: 700; font-stretch: 85%;
   box-shadow: 0 3px 0 var(--field-deep);
 }
+button.btn-save { border: 0; cursor: pointer; color: var(--paper); }
 .btn-save:hover { filter: brightness(1.07); color: var(--paper); }
 .btn-save:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--field-deep); }
 .btn-line {

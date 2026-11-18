@@ -102,6 +102,12 @@
               {% for key, label in t.res.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
             </select>
           </div>
+          <div class="field" id="thumb-opts">
+            <label for="thumb">{{ p.f_thumb }}</label>
+            <select id="thumb">
+              {% for key, label in t.thumbs.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+            </select>
+          </div>
           <div class="field d-none" id="tab-opts">
             <label for="tab">{{ p.f_tab }}</label>
             <select id="tab">

@@ -75,18 +75,22 @@ AUDIO_PROFILES = {
 RESOLUTIONS = ["max", "2160", "1440", "1080", "720", "480"]
 
 SCOPES = ("single", "playlist", "channel")
+# miniatura: sin ella, integrada en el archivo, aparte en .jpg o las dos cosas
+THUMB_MODES = ("none", "embed", "file", "both")
+THUMB_DEFAULT = {"video": "none", "audio": "embed"}   # el audio siempre ha llevado su portada
 CHANNEL_TABS = ("videos", "shorts", "streams", "all")
 CHANNEL_RE = re.compile(
     r"^(https?://(?:www\.|m\.)?youtube\.com/(?:@[^/?#]+|channel/[\w-]+|c/[^/?#]+|user/[^/?#]+))"
     r"(?:/[^?#]*)?(?:[?#].*)?$", re.I)
 MAX_LIMIT = 10000
 
-IGNORED_SUFFIXES = {".part", ".ytdl", ".jpg", ".jpeg", ".png", ".webp", ".json", ".txt", ".tmp"}
+IGNORED_SUFFIXES = {".part", ".ytdl", ".json", ".txt", ".tmp"}
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}   # miniaturas: solo se entregan si las pidieron
 # "stage", "error_key" y "error_hint" son claves; la página las traduce al idioma de cada quien
 PUBLIC_FIELDS = ("id", "url", "mode", "profile", "resolution", "playlist",
                  "scope", "tab", "limit", "status", "stage", "percent", "speed", "eta",
                  "downloaded", "total", "item", "current", "title", "uploader", "thumbnail",
-                 "failed", "files", "error", "error_key", "error_hint", "log", "created", "finished")
+                 "thumb", "failed", "files", "error", "error_key", "error_hint", "log", "created", "finished")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 app = Flask(__name__)
@@ -251,22 +255,26 @@ def build_opts(job, jdir):
         "progress_hooks": [progress_hook],
         "postprocessor_hooks": [pp_hook],
         "post_hooks": [post_hook],
+        "allow_playlist_files": False,     # sin portada de la playlist/canal: solo la de cada video
+        # si hay que convertir la miniatura a jpg, que sea en buena calidad (ffmpeg por defecto la deja borrosa)
+        "postprocessor_args": {"thumbnailsconvertor+ffmpeg_o": ["-q:v", "2"]},
     }
+    thumb = job.get("thumb") or THUMB_DEFAULT[job["mode"]]
+    embed = thumb in ("embed", "both")
+    if thumb != "none":
+        opts["writethumbnail"] = True
+    # siempre en .jpg: es lo que mejor aceptan MKV, MP4, MP3 y cualquier programa
+    pps = [{"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"}] if thumb != "none" else []
+    # already_have_thumbnail=True: después de integrarla deja el .jpg para entregarlo
+    embed_pp = {"key": "EmbedThumbnail", "already_have_thumbnail": thumb == "both"}
 
-    pps = []
     if job["mode"] == "audio":
         prof = AUDIO_PROFILES[job["profile"]]
         opts["format"] = "ba[ext=m4a]/ba/b" if job["profile"] == "m4a" else "ba/b"
         extract = {"key": "FFmpegExtractAudio", "preferredcodec": prof["codec"]}
         if prof["quality"] is not None:
             extract["preferredquality"] = prof["quality"]
-        opts["writethumbnail"] = True
-        pps += [
-            {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
-            extract,
-            {"key": "FFmpegMetadata", "add_metadata": True},
-            {"key": "EmbedThumbnail", "already_have_thumbnail": False},
-        ]
+        pps += [extract, {"key": "FFmpegMetadata", "add_metadata": True}]
     else:
         prof = VIDEO_PROFILES[job["profile"]]
         opts["format"] = video_format(job["profile"], job["resolution"])
@@ -276,6 +284,8 @@ def build_opts(job, jdir):
             {"key": "FFmpegVideoRemuxer", "preferedformat": prof["merge"]},
             {"key": "FFmpegMetadata", "add_metadata": True, "add_chapters": True},
         ]
+    if embed:
+        pps.append(embed_pp)   # al final, ya con el archivo en su formato definitivo
     opts["postprocessors"] = pps
 
     # yt-dlp reescribe el cookiefile al terminar; usamos una copia por descarga
@@ -287,12 +297,23 @@ def build_opts(job, jdir):
 
 
 def collect_files(job, jdir):
+    aparte = job.get("thumb") in ("file", "both")
+    ignored = IGNORED_SUFFIXES if aparte else IGNORED_SUFFIXES | IMAGE_SUFFIXES
     paths = []
     for p in job["_paths"] + [str(x) for x in sorted(jdir.iterdir())]:
         p = Path(p)
         if (p.is_file() and p.parent == jdir and not p.name.startswith(".")
-                and p.suffix.lower() not in IGNORED_SUFFIXES and p not in paths):
+                and p.suffix.lower() not in ignored and p not in paths):
             paths.append(p)
+    # cada miniatura justo después de su video/audio
+    images = [p for p in paths if p.suffix.lower() in IMAGE_SUFFIXES]
+    ordered = []
+    for p in paths:
+        if p in images:
+            continue
+        ordered.append(p)
+        ordered += [i for i in images if i.stem == p.stem and i not in ordered]
+    paths = ordered + [i for i in images if i not in ordered]
     return [{"name": p.name, "size": p.stat().st_size} for p in paths]
 
 
@@ -469,17 +490,20 @@ def create_job():
             return api_error("bad_audio")
     else:
         return api_error("bad_mode")
+    thumb = data.get("thumbnail") or THUMB_DEFAULT[mode]
+    if thumb not in THUMB_MODES:
+        return api_error("bad_thumb")
 
     job = {
         "id": uuid.uuid4().hex[:12], "url": url, "mode": mode, "profile": profile,
-        "resolution": resolution, "playlist": playlist,
+        "resolution": resolution, "playlist": playlist, "thumb": thumb,
         "scope": scope, "tab": tab, "limit": limit,
         "status": "queued", "stage": "queued", "percent": None, "speed": None,
         "eta": None, "downloaded": None, "total": None, "item": None, "current": None,
         "title": None, "uploader": None, "thumbnail": None, "failed": 0,
         "files": [], "error": None, "error_key": None, "error_hint": None,
         "log": [], "created": time.time(), "finished": None,
-        "_paths": [], "_cancel": False,
+        "_paths": [], "_cancel": False, "_delivered": set(),
     }
     with jobs_lock:
         jobs[job["id"]] = job
@@ -551,7 +575,6 @@ def download_file(job_id, idx):
     path = job_file_path(job, files[idx]["name"])
     size = path.stat().st_size
     src = open(path, "rb")  # se abre ya: si borran la carpeta a medias, el archivo sigue legible
-    whole_job = len(files) == 1
 
     def generate():
         try:
@@ -559,8 +582,12 @@ def download_file(job_id, idx):
                 yield chunk
         finally:
             src.close()
-        # solo se llega aquí si se envió completo; si el cliente corta, no se borra nada
-        if whole_job:
+        # solo se llega aquí si se envió completo; si el cliente corta, no se borra nada.
+        # Cuando ya se llevaron todos los archivos (p. ej. video + miniatura), se borra.
+        with jobs_lock:
+            job.setdefault("_delivered", set()).add(idx)
+            everything = len(job["_delivered"]) >= len(files)
+        if everything:
             delivered(job)
 
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"

@@ -21,7 +21,8 @@ It started as a small desktop Python script that downloaded videos in top qualit
 
 - **One video, a playlist or a whole channel.** For channels you pick the section (Videos, Shorts, Live or All) and how many to grab, newest first. When you paste a URL, the page figures out on its own whether it's a channel or a playlist.
 - **Original quality.** Video is saved with the tracks exactly as YouTube serves them (AV1/VP9 + Opus), with no re-encoding. Audio comes out as 320 kbps MP3 with cover art and metadata, or as the original track.
-- **Saves itself.** When a download finishes, your browser saves the file automatically. Several files, like a playlist, arrive as a single `.zip`.
+- **Thumbnail, your way.** The video's thumbnail can come embedded in the file, as a separate `.jpg`, both, or not at all.
+- **Saves itself.** When a download finishes, your browser saves the file automatically. Playlists and channels arrive as a single `.zip`; a separate thumbnail arrives as a second loose file next to the video (the first time, your browser may ask permission to download multiple files).
 - **No history.** As soon as your browser receives a file, it's deleted from the server; after a restart, nothing is left.
 - **Works offline.** Fonts, icons and styles are bundled, so the page opens even without internet. Downloading still needs it, of course.
 - **Custom background.** The **BACKGROUND** button lets you upload your own image, and the whole page's color adapts to it.
@@ -94,6 +95,17 @@ If you'll open it from other devices on your network, fill in `APP_PASSWORD` in 
 | M4A / AAC | AAC; if YouTube already has it in AAC, it's copied without re-encoding. |
 
 > MP3 always means re-encoding, because YouTube doesn't serve MP3. Converting to 320 kbps doesn't improve the source (~128–160 kbps Opus/AAC); it only minimizes the extra loss.
+
+**Thumbnail**
+
+| Option | What it does |
+|---|---|
+| No thumbnail | Just the file. Default for video. |
+| Embedded in the file | Stored inside the video or audio as its cover. Default for audio. In MP4 and audio files almost any program shows it; in MKV it goes as an attached cover, which VLC, mpv, Jellyfin and Plex show, but not every program does. |
+| Separate .jpg | Arrives as its own image file next to the video, to use however you like. |
+| Embedded + separate .jpg | Both. |
+
+It's always the largest thumbnail the video has, saved as a high-quality JPG. The page remembers your choice separately for video and for audio.
 
 ## Background image
 
