@@ -11,11 +11,13 @@ import re
 import shutil
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 import warnings
 import zipfile
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import mimetypes
 
@@ -44,6 +46,8 @@ ALLOW_PLAYLISTS = env_bool("ALLOW_PLAYLISTS", True)
 # 0 (default): nada se conserva — se borra al bajarlo y al reiniciar el contenedor.
 # 1: se guardan las descargas y la lista sobrevive reinicios (hasta RETENTION_HOURS).
 KEEP_FILES = env_bool("KEEP_FILES", False)
+# 1 (default): si se cae el internet, la descarga espera y sigue sola donde se quedó
+AUTO_RESUME = env_bool("AUTO_RESUME", True)
 APP_USER = os.environ.get("APP_USER", "admin")
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 
@@ -90,8 +94,19 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}   # miniaturas: solo se entr
 PUBLIC_FIELDS = ("id", "url", "mode", "profile", "resolution", "playlist",
                  "scope", "tab", "limit", "status", "stage", "percent", "speed", "eta",
                  "downloaded", "total", "item", "current", "title", "uploader", "thumbnail",
-                 "thumb", "failed", "files", "error", "error_key", "error_hint", "log", "created", "finished")
+                 "thumb", "failed", "resumes", "files", "error", "error_key", "error_hint", "log", "created", "finished")
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+# Reanudar tras un corte de red
+NET_POLL_SECONDS = 3        # cada cuánto se revisa si ya volvió la conexión
+MAX_STALLED_ROUNDS = 1      # vueltas extra sin avanzar (con internet bien) antes de rendirse
+# Errores que huelen a "se cayó la red" (no a video privado, 403, formato no disponible…)
+NET_RE = re.compile(
+    r"name resolution|name or service not known|nodename nor servname|getaddrinfo|failed to resolve|"
+    r"network is unreachable|no route to host|connection (?:refused|reset|aborted|timed out)|timed out|"
+    r"remote ?disconnected|remote end closed|incomplete ?read|broken pipe|unexpected eof|eof occurred|"
+    r"errno (?:-2|-3|101|103|104|110|111|113)\b|max retries exceeded|temporary failure|unable to connect|"
+    r"content too short|did not get any data", re.I)
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024 + 64 * 1024
@@ -108,7 +123,10 @@ def update(job, **fields):
 
 def public(job):
     with jobs_lock:
-        return {k: job.get(k) for k in PUBLIC_FIELDS}
+        data = {k: job.get(k) for k in PUBLIC_FIELDS}
+        since = job.get("offline_since")
+    data["offline_for"] = int(time.time() - since) if since else None
+    return data
 
 
 def job_dir(job_id):
@@ -179,8 +197,72 @@ class JobLogger:
 
     def error(self, msg):
         self._add(msg)
+        job = self.job
+        if AUTO_RESUME and not job.get("_cancel"):
+            offline = not is_online(job["url"])
+            # Tras un corte largo, YouTube puede rechazar los enlaces viejos (403): lo que falle
+            # en una vuelta que tuvo que esperar a la red tiene otra oportunidad con enlaces nuevos.
+            if offline or NET_RE.search(str(msg)) or job.get("_waited"):
+                # corte de red: no cuenta como fallido, se reintenta en la siguiente vuelta.
+                # Si de verdad no hay internet, la descarga se queda aquí hasta que vuelva.
+                with jobs_lock:
+                    job["_net_errors"] = (job.get("_net_errors") or 0) + 1
+                if offline:
+                    wait_online(job, offline=True)
+                return
         with jobs_lock:
-            self.job["failed"] = (self.job.get("failed") or 0) + 1
+            job["failed"] = (job.get("failed") or 0) + 1
+
+
+# ------------------------------------------------------- cortes de red ---
+def is_online(url, timeout=6):
+    """¿Hay conexión con el sitio de la descarga? Cualquier respuesta HTTP cuenta, aunque sea un error.
+    urllib respeta HTTP(S)_PROXY igual que yt-dlp."""
+    p = urlsplit(url)
+    req = urllib.request.Request(f"{p.scheme}://{p.netloc}/", method="HEAD",
+                                 headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:  # noqa: BLE001  (DNS, sin ruta, conexión rechazada, timeout…)
+        return False
+
+
+def wait_online(job, offline=None):
+    """Si no hay internet, deja la descarga en pausa hasta que vuelva (o la cancelen).
+    Devuelve True si tuvo que esperar."""
+    with jobs_lock:
+        lock = job.setdefault("_net_lock", threading.Lock())
+    with lock:   # con varios hilos (fragmentos) a la vez, solo uno vigila la conexión
+        if not offline and is_online(job["url"]):
+            return False
+        JobLogger(job).info("[ytdl-web] Connection lost, waiting for it to come back…")
+        update(job, stage="net:wait", offline_since=time.time(), speed=None, eta=None)
+        while True:
+            for _ in range(NET_POLL_SECONDS):
+                if job.get("_cancel"):
+                    update(job, offline_since=None)
+                    raise DownloadCancelled("Cancelled by the user")
+                time.sleep(1)
+            if is_online(job["url"]):
+                break
+        with jobs_lock:
+            job.update(stage="net:back", offline_since=None, _waited=True,
+                       resumes=(job.get("resumes") or 0) + 1)
+        JobLogger(job).info("[ytdl-web] Connection is back, resuming.")
+        return True
+
+
+def progress_mark(jdir):
+    """Qué tanto se lleva: (videos terminados, bytes en disco). Sirve para saber si una vuelta avanzó."""
+    try:
+        done = len((jdir / ".archive").read_text(encoding="utf-8").splitlines())
+    except OSError:
+        done = 0
+    size = sum(p.stat().st_size for p in jdir.iterdir() if p.is_file())
+    return done, size
 
 
 def video_format(profile, res):
@@ -240,6 +322,14 @@ def build_opts(job, jdir):
         with jobs_lock:
             job["_paths"].append(filename)
 
+    def retry_sleep(n):
+        # Corte a mitad de un archivo: si de verdad no hay red, espera aquí a que vuelva y
+        # yt-dlp sigue desde el byte donde iba. Si fue un tropiezo, reintenta pronto.
+        if AUTO_RESUME and not job.get("_cancel") and wait_online(job):
+            return 0
+        update(job, stage="net:retry", speed=None, eta=None)
+        return min(1 + n, 5)
+
     opts = {
         "outtmpl": str(jdir / "%(title).180B.%(ext)s"),
         "windowsfilenames": True,          # nombres válidos al bajarlos a Windows
@@ -247,6 +337,9 @@ def build_opts(job, jdir):
         "ignoreerrors": "only_download" if job["playlist"] else False,
         "retries": 10,
         "fragment_retries": 10,
+        "retry_sleep_functions": {"http": retry_sleep, "fragment": retry_sleep, "extractor": retry_sleep},
+        # lo que ya terminó queda anotado aquí: al reanudar tras un corte, se salta
+        "download_archive": str(jdir / ".archive"),
         "concurrent_fragment_downloads": 4,
         "quiet": True,
         "noprogress": True,
@@ -335,8 +428,38 @@ def run_job(job):
             return
         update(job, status="running", stage="fetching")
         try:
-            with yt_dlp.YoutubeDL(build_opts(job, jdir)) as ydl:
-                info = ydl.extract_info(job["url"], download=True)
+            info, error, stalled, rounds = None, None, 0, 0
+            while True:
+                rounds += 1
+                with jobs_lock:
+                    job.update(failed=0, _net_errors=0, _waited=False)
+                before = progress_mark(jdir)
+                error = None
+                try:
+                    with yt_dlp.YoutubeDL(build_opts(job, jdir)) as ydl:
+                        info = ydl.extract_info(job["url"], download=True)
+                except DownloadCancelled:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    error = exc
+                if job.get("_cancel"):
+                    raise DownloadCancelled("Cancelled by the user")
+                if not (AUTO_RESUME and job.get("_net_errors")):
+                    break
+                # Hubo cortes de red: otra vuelta. Lo ya terminado se salta (.archive) y
+                # lo que quedó a medias sigue desde donde iba.
+                avanzo = progress_mark(jdir) > before or job.get("_waited")
+                stalled = 0 if avanzo else stalled + 1
+                if stalled >= MAX_STALLED_ROUNDS:
+                    with jobs_lock:
+                        job["failed"] += job["_net_errors"]
+                    break
+                if not wait_online(job):
+                    time.sleep(2)   # un respiro antes de volver a intentar
+                update(job, stage="net:back")
+                JobLogger(job).info(f"[ytdl-web] Retrying what the connection drop interrupted (round {rounds + 1}).")
+            if error is not None:
+                raise error
             if info and info.get("title"):
                 update(job, title=info["title"])
             if info and job["playlist"]:
@@ -503,7 +626,7 @@ def create_job():
         "title": None, "uploader": None, "thumbnail": None, "failed": 0,
         "files": [], "error": None, "error_key": None, "error_hint": None,
         "log": [], "created": time.time(), "finished": None,
-        "_paths": [], "_cancel": False, "_delivered": set(),
+        "_paths": [], "_cancel": False, "_delivered": set(), "_net_lock": threading.Lock(),
     }
     with jobs_lock:
         jobs[job["id"]] = job

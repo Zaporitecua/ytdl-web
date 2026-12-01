@@ -12,6 +12,7 @@ services:
       RETENTION_HOURS: "24"      # lo que nunca se bajó se borra tras N horas (0 = nunca)
       YTDLP_AUTOUPDATE: "1"      # actualiza yt-dlp al arrancar el contenedor
       ALLOW_PLAYLISTS: "1"
+      AUTO_RESUME: "1"           # si se va el internet, espera y sigue sola donde se quedó
       APP_USER: "admin"
       APP_PASSWORD: ""           # si lo llenas, pide usuario/contraseña (Basic Auth)
       MAX_UPLOAD_MB: "20"        # tamaño máximo de la imagen de fondo que se puede subir

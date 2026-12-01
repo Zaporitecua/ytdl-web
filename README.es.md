@@ -22,6 +22,7 @@ Empezó como un script de escritorio en Python que descargaba videos en máxima 
 - **Calidad original.** El video se guarda con las pistas tal como las entrega YouTube (AV1/VP9 + Opus), sin recodificar. El audio sale en MP3 320 kbps con portada y metadatos, o en su pista original.
 - **Miniatura a tu gusto.** La miniatura del video puede venir integrada en el archivo, aparte en `.jpg`, las dos cosas o nada.
 - **Se guarda solo.** Al terminar, el navegador baja el archivo automáticamente. Las playlists y los canales llegan en un solo `.zip`; la miniatura aparte llega como un segundo archivo suelto junto al video (la primera vez, el navegador puede pedirte permiso para descargar varios archivos).
+- **Aguanta cortes de internet.** Si se va la conexión a mitad de una descarga, se queda esperando (la tarjeta dice **sin red**) y sigue sola en cuanto vuelve, desde el byte exacto donde iba. En una playlist o un canal, lo que ya había terminado se salta y nada se baja dos veces.
 - **Sin historial.** En cuanto el navegador recibe el archivo, se borra del servidor; al reiniciar, no queda nada.
 - **Funciona sin internet.** Fuentes, íconos y estilos vienen incluidos, así que la página abre aunque no haya red. Descargar sí necesita internet, obviamente.
 - **Fondo personalizable.** Con el botón **FONDO** subes tu propia imagen y el color de toda la página se adapta a ella.
@@ -124,6 +125,7 @@ Todo se ajusta con variables de entorno en `docker-compose.yml`:
 | `RETENTION_HOURS` | `24` | Horas antes de borrar lo que nunca se bajó (`0` = nunca). |
 | `YTDLP_AUTOUPDATE` | `1` | Actualiza yt-dlp en cada arranque. |
 | `ALLOW_PLAYLISTS` | `1` | Permite playlists y canales completos. |
+| `AUTO_RESUME` | `1` | Si se va el internet, espera a que vuelva y reanuda sola. `0`: solo los reintentos rápidos normales de yt-dlp. |
 | `APP_USER` / `APP_PASSWORD` | `admin` / vacío | Si `APP_PASSWORD` tiene valor, la página pide usuario y contraseña. |
 | `MAX_UPLOAD_MB` | `20` | Tamaño máximo de la imagen de fondo. |
 | `COOKIES_FILE` | `/config/cookies.txt` | Cookies opcionales de YouTube (formato Netscape). |

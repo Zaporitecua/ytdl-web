@@ -23,6 +23,7 @@ It started as a small desktop Python script that downloaded videos in top qualit
 - **Original quality.** Video is saved with the tracks exactly as YouTube serves them (AV1/VP9 + Opus), with no re-encoding. Audio comes out as 320 kbps MP3 with cover art and metadata, or as the original track.
 - **Thumbnail, your way.** The video's thumbnail can come embedded in the file, as a separate `.jpg`, both, or not at all.
 - **Saves itself.** When a download finishes, your browser saves the file automatically. Playlists and channels arrive as a single `.zip`; a separate thumbnail arrives as a second loose file next to the video (the first time, your browser may ask permission to download multiple files).
+- **Survives internet drops.** If the connection goes down mid-download, the download waits (the card shows **offline**) and carries on by itself as soon as the internet is back, from the exact byte where it stopped. In a playlist or channel, whatever was already finished is skipped and nothing is downloaded twice.
 - **No history.** As soon as your browser receives a file, it's deleted from the server; after a restart, nothing is left.
 - **Works offline.** Fonts, icons and styles are bundled, so the page opens even without internet. Downloading still needs it, of course.
 - **Custom background.** The **BACKGROUND** button lets you upload your own image, and the whole page's color adapts to it.
@@ -125,6 +126,7 @@ Everything is set with environment variables in `docker-compose.yml`:
 | `RETENTION_HOURS` | `24` | Hours before deleting anything that was never downloaded (`0` = never). |
 | `YTDLP_AUTOUPDATE` | `1` | Updates yt-dlp on every start. |
 | `ALLOW_PLAYLISTS` | `1` | Allows playlists and whole channels. |
+| `AUTO_RESUME` | `1` | If the internet drops, waits for it to come back and resumes on its own. `0`: only yt-dlp's usual quick retries. |
 | `APP_USER` / `APP_PASSWORD` | `admin` / empty | If `APP_PASSWORD` is set, the page asks for a user and password. |
 | `MAX_UPLOAD_MB` | `20` | Maximum size of the background image. |
 | `COOKIES_FILE` | `/config/cookies.txt` | Optional YouTube cookies (Netscape format). |

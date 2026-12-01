@@ -369,6 +369,7 @@ button, input, select { font: inherit; color: inherit; }
 .stamp.done { color: var(--paper); background: var(--ink); border-color: var(--ink); }
 .stamp.error { color: var(--field); }
 .stamp.cancelled { color: var(--muted); text-decoration: line-through; }
+.stamp.offline { color: var(--ink); border-style: dashed; animation: blink 2.4s infinite; }
 @keyframes blink { 50% { opacity: .55; } }
 
 .stage { font-size: 13.5px; color: var(--ink-2); }
@@ -386,6 +387,7 @@ button, input, select { font: inherit; color: inherit; }
 @keyframes stripes { to { background-position: 20px 0; } }
 .bar.indet .fill { position: absolute; width: 32% !important; animation: stripes .7s linear infinite, slide 1.4s ease-in-out infinite; }
 @keyframes slide { from { left: -32%; } to { left: 100%; } }
+.bar.paused .fill { animation: none; filter: grayscale(1); opacity: .5; }
 .bar.thin { height: 7px; border-width: 1.5px; }
 .bar.thin .fill { background: var(--ink); animation: none; }
 .stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); }

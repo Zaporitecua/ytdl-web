@@ -202,9 +202,13 @@ function progressBlock(j) {
     j.eta != null ? `<span>${esc(fmt(L.left, { t: fmtEta(j.eta) }))}</span>` : "",
     j.item ? `<span>${esc(fmt(L.item, { i: j.item }))}</span>` : "",
   ].filter(Boolean).join("");
+  // sin internet: la barra se congela y se ve cuánto lleva esperando
+  const offline = j.stage === "net:wait";
+  const since = offline && j.offline_for != null ? ` <span class="cur">· ${esc(fmt(L.offline_for, { t: fmtEta(j.offline_for) }))}</span>` : "";
+  const barCls = offline ? "paused" : pct == null || queued ? "indet" : "";
   return `
-    <div class="stage">${esc(stageText(j.stage))}${j.current ? ` <span class="cur">· ${esc(j.current)}</span>` : ""}</div>
-    <div class="bar ${pct == null || queued ? "indet" : ""}"><div class="fill" style="width:${pct || 0}%"></div></div>
+    <div class="stage">${esc(stageText(j.stage))}${since}${j.current && !offline ? ` <span class="cur">· ${esc(j.current)}</span>` : ""}</div>
+    <div class="bar ${barCls}"><div class="fill" style="width:${pct || 0}%"></div></div>
     ${overall}
     ${stats ? `<div class="stats">${stats}</div>` : ""}`;
 }
@@ -230,7 +234,9 @@ function cardBody(j) {
     j.uploader ? esc(j.uploader) : "",
     esc(profileLabel(j)),
     j.status === "done" && j.failed ? `<span class="warn">${esc(fmt(L.failed_n, { n: j.failed }))}</span>` : "",
+    j.resumes ? esc(j.resumes === 1 ? L.resumed_one : fmt(L.resumed_n, { n: j.resumes })) : "",
   ].filter(Boolean).join('<span class="sep">/</span>');
+  const stamp = j.stage === "net:wait" ? "offline" : j.status;
 
   let actions = "";
   if (files.length && !active) {
@@ -253,7 +259,7 @@ function cardBody(j) {
         <div class="job-title">${esc(j.title || j.url)}</div>
         <div class="job-meta">${meta}</div>
       </div>
-      <span class="stamp ${j.status}">${esc(L.status[j.status] || j.status)}</span>
+      <span class="stamp ${stamp}">${esc(L.status[stamp] || stamp)}</span>
     </div>
     ${active ? progressBlock(j) : ""}
     ${error}
