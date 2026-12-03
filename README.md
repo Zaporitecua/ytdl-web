@@ -52,6 +52,8 @@ docker compose up -d --build
 
 Open **http://localhost:8080** and you're done.
 
+If port 8080 is already taken, create a `.env` file with `PORT=8081` and open http://localhost:8081 instead.
+
 The first build takes a few minutes because it installs ffmpeg; later builds take seconds. On startup the container updates yt-dlp by itself, since YouTube changes often. If there's no internet, it starts anyway with the version it already has.
 
 ### Useful commands
@@ -121,6 +123,7 @@ Everything is set with environment variables in `docker-compose.yml`:
 
 | Variable | Default | What it does |
 |---|---|---|
+| `PORT` | `8080` | Port on your computer (only in `.env`; inside the container it's always 8080). |
 | `MAX_CONCURRENT` | `2` | Simultaneous downloads; the rest wait in a queue. |
 | `KEEP_FILES` | `0` | `0`: no history; each download is deleted from the server once received, and everything is cleared on restart. `1`: downloads are kept and the list survives restarts. |
 | `RETENTION_HOURS` | `24` | Hours before deleting anything that was never downloaded (`0` = never). |
